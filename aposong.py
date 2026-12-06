@@ -44,6 +44,7 @@ import mail
 
 # alpaca imports, put in try/except for readthedocs
 try:
+  import functools
   from alpaca import discovery, management
   from alpaca.telescope import *
   from alpaca.covercalibrator import *
@@ -96,20 +97,25 @@ def ascom_init(svrs) :
             return target
                 
         # open Alpaca devices
+        CUSTOM_TIMEOUT = 15.
         for dev in devs:
             print(f"      {dev['DeviceType']}[{dev['DeviceNumber']}]: {dev['DeviceName']}")
             if dev['DeviceType'] == 'Telescope' :
                 T =isconnected(Telescope(svr,dev['DeviceNumber']),T)
+                #T._get = functools.partial(T._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'Dome' :
                 D = isconnected(Dome(svr,dev['DeviceNumber']),D)
+                #D._get = functools.partial(D._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'CoverCalibrator' :
                 Covers = isconnected(CoverCalibrator(svr,dev['DeviceNumber']),Covers)
             elif dev['DeviceType'] == 'Focuser' :
                 F = isconnected(Focuser(svr,dev['DeviceNumber']),F,append=True)
+                #F[-1]._get = functools.partial(F[-1]._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'FilterWheel' :
                 Filt = isconnected(FilterWheel(svr,dev['DeviceNumber']),Filt)
             elif dev['DeviceType'] == 'Camera' :
                 C = isconnected(Camera(svr,dev['DeviceNumber']),C,append=True)
+                #C[-1]._get = functools.partial(C[-1]._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'Safetymonitor' :
                 S = isconnected(SafetyMonitor(svr,dev['DeviceNumber']),S)
             elif dev['DeviceType'] == 'Switch' :
@@ -379,7 +385,7 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
 
     hdu=fits.PrimaryHDU(data)
     hdu.header['ORIGIN'] = 'SONG/APO'
-    hdu.header['DATE'] = Time.now().fits
+    hdu.header['DATE'] = (Time.now().utc.fits,'File write date: use DATE-OBS for expstart')
     hdu.header['OBSERVAT'] = 'APO'
     hdu.header['TELESCOP'] = ('Node 4', 'APO SONG 1m')
     if cam == 3 :
@@ -415,7 +421,7 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
 
     # write file to disk  if name given
     if name is not None :
-        y,m,d,hr,mi,se = t.ymdhms
+        y,m,d,hr,mi,se = t.utc.ymdhms
         try: dirname = os.path.dirname('{:s}/UT{:d}{:02d}{:02d}/{:s}'.format(dataroot,y-2000,m,d,name))
         except : pdb.set_trace()
         try: os.makedirs(dirname)
@@ -431,7 +437,9 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
                 y,m,d,hr,mi,int(se))
         hdu.header['APONAME'] = outname
         hdu.header['SONGNAME'] = songname
+        hdu.header['ORIGFILE'] = (songname,'For SONG pipeline usage')
         hdu.writeto(outname)
+
         # Create hard link for SONG directory and file name
         try : project = header['PROJECT']
         except : project = 'APO'
@@ -909,6 +917,7 @@ def specfoc(val=None) :
     """ Change spectrograph focus
     """
     index=getfocuser('PLL')
+    if index < 0 : return
     if val is not None :
         F[index].Move(val)
         wait_moving(F[index]) 

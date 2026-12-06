@@ -30,6 +30,7 @@ dependencies = [
     "pysnmp",
     "psycopg2-binary",
     "tkthread",
+    "opencv-python",
 ]
 #[tool.setuptools.packages.find]
 #where = ["."]  # list of folders that contain the packages (["."] by default)

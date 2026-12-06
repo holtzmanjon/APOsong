@@ -574,6 +574,8 @@ if __name__ == '__main__' :
             telframe.rot.set('ERROR')
             telframe.port.set('ERROR')
             telframe.focus.set('ERROR')
+            telframe.az_rms.set('ERROR')
+            telframe.alt_rms.set('ERROR')
             stat = False
 
         try :

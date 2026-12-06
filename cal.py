@@ -106,7 +106,7 @@ def cals(display=None,flats=2,thar=1,flat_exptime=50,iodineflats=0,iodineflat_ex
         aposong.foc(foc)
     return names
 
-def dark(exptime,ccdtemp=None,cam=0,n=5,bin=1,filt=None,name=None) :
+def dark(exptime,ccdtemp=None,cam=0,n=5,bin=1,filt=None,name=None,display=None) :
     """ Take one series of darks
     """
 
@@ -114,7 +114,10 @@ def dark(exptime,ccdtemp=None,cam=0,n=5,bin=1,filt=None,name=None) :
         aposong.settemp(ccdtemp,cam=cam)
         time.sleep(300)
     for i in range(n) :
-        aposong.expose(exptime,cam=cam,light=False,bin=bin,filt=filt,name=name,imagetyp='DARK',targ='DARK')
+        if exptime>0 :
+            aposong.expose(exptime,cam=cam,light=False,bin=bin,filt=filt,name=name,imagetyp='DARK',targ='DARK',display=display)
+        else :
+            aposong.expose(exptime,cam=cam,light=False,bin=bin,filt=filt,name=name,imagetyp='BIAS',targ='BIAS',display=display)
 
 def darks(temps=[-10,-5,-15],bins=[2],exps=[30,60,120,180,240,300,600],cam=3,n=11,filt=None,sleep=300) :
     """ Take multiple series of darks at different temps, bins, exptimes

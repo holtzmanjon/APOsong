@@ -141,10 +141,13 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, scat=F
     # Add wave and response, barycentric
     wav.add_wave(imec)
     imec.add_response(response.data)
-    if isinstance(imec.header['RA'], float) : imec.header['RA'] *= 15.
-    bv, bt = utils.getbc(imec.header)
-    imec.header['BVC'] = bv.value
-    imec.header['BJD-MID'] = bt.jd
+    try :
+        if isinstance(imec.header['RA'], float) : imec.header['RA'] *= 15.
+        bv, bt = utils.getbc(imec.header)
+        imec.header['BVC'] = bv.value
+        imec.header['BJD-MID'] = bt.jd
+    except :
+        print('no barycentric correction could be calculated')
 
     # write if requested
     if write :
@@ -443,4 +446,25 @@ def logall(mjdmin) :
         if mjd > mjdmin :
             robotic.mklog(mjd,clobber=True)
             #robotic.mkhtml(mjd)
+
+def sn(a,ax=None,smooth=11) :
+    """ Empirical S/N from spectrum
+    """
+    for i in range(48,50) :
+        wave=a.wave[i]
+        gd=np.where((wave>6446)&(wave<6448))[0]
+        spec=a.data[i]
+        sig=a.uncertainty.array[i]
+        sig/=np.median(spec[gd])
+        spec/=np.median(spec[gd])
+        if ax is not None :
+            plots.plotl(ax,wave,spec,color='r',xr=[6441,6448],yr=[0.5,1.1])
+        sig/=(image.smooth(spec,[smooth])/smooth)
+        spec/=(image.smooth(spec,[smooth])/smooth)
+        if ax is not None :
+            plots.plotl(ax,wave,spec,color='r',xr=[6441,6448],yr=[0.5,1.1])
+        if len(gd) > 0 : 
+            print(spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean())
+            return spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean()
+         
 
