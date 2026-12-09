@@ -1,4 +1,5 @@
 import matplotlib
+import copy
 import glob
 import os
 matplotlib.use('TkAgg')
@@ -100,37 +101,48 @@ class Guider :
         """
         # illuminate the aperture
         foc=aposong.foc()
-        aposong.calstage_find(display=self.disp)
+        pos,xspot,yspot = aposong.calstage_find(display=self.disp)
         cal.lamps(mirror=True,quartz=True)
         time.sleep(3)
         # expose
-        im=aposong.expose(0.01,bin=1,filt=None,cam=0,max=50000,display=self.disp,name='guide/hole',fast=True)
+        im=aposong.expose(0.01,bin=1,filt=None,cam=0,max=50000,display=self.disp,name='guide/hole',fast=True).hdu.data
         time.sleep(3)
         cal.lamps(close=False)
         time.sleep(3)
-        aposong.calstage_out()
-        aposong.foc(foc)
 
         # find minimum pixel (maximum of negative image)
-        #box=image.BOX(cr=int(self.y0),cc=int(self.x0),n=15)
-        #stats=image.abx(-im.hdu.data,box)
-        #x0 = stats['peakx']
-        #y0 = stats['peaky']
-        x0 = self.x0
-        y0 = self.y0
+        mask=np.zeros_like(im)
+        yg,xg=np.mgrid[0:mask.shape[0],0:mask.shape[1]]
+        r2=(xg-xspot)**2+(yg-yspot)**2
+        bd=np.where(r2>20**2)
+        tmp=copy.copy(im)
+        # set pixels more than 20 pixels from spot center to large number
+        tmp[bd]=65535
+
+        # search in bigger box since we've tried to isolate spot
+        box=image.BOX(cr=int(yspot),cc=int(xspot),n=50)
+        stats=image.abx(-tmp,box)
+        x0 = stats['peakx']
+        y0 = stats['peaky']
+        if self.disp is not None :
+            self.disp.tvclear()
+            self.disp.tvcirc(x0,y0,rad=self.maskrad)
+        #x0 = self.x0
+        #y0 = self.y0
    
         # get center from image and return
-        center=centroid.rasym_centroid(im.hdu.data,x0,y0,rad=12,plot=self.disp,mask=self.mask)
+        center=centroid.rasym_centroid(im,x0,y0,rad=9,plot=self.disp,mask=self.mask,maxiter=30)
         logger.info('hole center : {:.2f} {:.2f}'.format(center.x,center.y))
 
         if self.disp is not None :
-            self.disp.tvclear()
             self.disp.tvcirc(center.x,center.y,rad=self.maskrad)
 
         self.x0 = center.x
         self.y0 = center.y
 
-        self.mkmask(im.hdu.data,center.x, center.y)
+        self.mkmask(im,center.x, center.y)
+        aposong.calstage_out()
+        aposong.foc(foc)
 
     def mkmask(self,data,x0,y0) :
         """ Create a mask around desired position
@@ -313,7 +325,7 @@ class Guider :
         """
         idict={}
         for k,v in zip(['x0','y0','x','y','dx','dy','xoff','yoff','nseq'],
-                       [float(self.x0+self.box.xmin),float(self.y0+self.box.ymin),
+                       [float(self.x0),float(self.y0),
                         float(x),float(y),
                         float(dx*self.pixscale), float(dy*self.pixscale),
                         float(xoff*self.pixscale), float(yoff*self.pixscale),
@@ -382,8 +394,8 @@ def loop() :
                 g.postgres_write(guiding,acquired)
                 if g.findhole : g.get_hole_position()
                 if g.x0 < 0 :
-                    if s is conn : conn.send(b'failed acquire')
-                    else : logger.info('failed acquire')
+                    if s is conn : conn.send(b'failed acquire from x0<0')
+                    else : logger.info('failed acquire from x0<0')
                     try : plt.close(g.disp.fig)
                     except: pass
                     del g
