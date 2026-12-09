@@ -1075,13 +1075,17 @@ def calstage_find(display=None,maxoff=100) :
         display.tvclear()
         display.tvcirc(cent.x,cent.y,50)
     if abs(cent.y-config['hole_pos'][0]) < maxoff :
-        config['calstage_in_pos'] -= (cent.y-config['hole_pos'][0])/10*.05
+        config['calstage_in_pos'] -= (cent.y-config['hole_pos'][0])/10*.048
     else :
         print('spot center too far off ({:f}), not modifying'.format(cent.y-config['hole_pos'][0]))
-    gexp(0.01,display=display,max=60000).hdu.data
-    cal.lamps()
+
     calstage_in()
-    return config['calstage_in_pos']
+    im=gexp(0.01,display=display,max=60000).hdu.data
+    y0,x0=np.unravel_index(np.argmax(im),im.shape)
+    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask)
+    logger.info('New calibration spot center: {:.2f} {:.2f}'.format(cent.x,cent.y))
+    cal.lamps()
+    return config['calstage_in_pos'], cent.x, cent.y
 
 def fans_on(roles=None):
     """ Turn on PWI fans
