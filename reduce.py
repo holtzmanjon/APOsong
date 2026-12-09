@@ -17,7 +17,7 @@ from astropy.time import Time
 import robotic
 import aposong
 
-def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, scat=False, response=None, 
+def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=10, scat=False, response=None, 
                write=False, outdir='reduced', display=None, clobber=False, twod=False, wav_rmsmax=0.003) :
     """ Quick reduction
 
@@ -58,8 +58,11 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, scat=F
         red=imred.Reducer('SONG',dir=dataroot+'UT251003')
     if response == None :
         response=Data.read(dataroot+'cal/response.fits')
-    if cr : crbox=[1,11]
-    else : crbox=None
+    if cr : 
+        crbox=[1,11]
+        crsig=crsig
+    else : 
+        crbox=None
     if scat : doscat=red.scat
     else : doscat=None
 
@@ -129,13 +132,14 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, scat=F
         flat=None
 
     # Reduce
-    im=red.reduce(n,crbox=crbox,scat=doscat,dark=dark,flat=flat,display=display)
+    im=red.reduce(n,crbox=crbox,crsig=crsig,scat=doscat,dark=dark,flat=flat,display=display)
     if twod : return im
 
     # Extract
     if retrace : trace.retrace(im,display=display)
     traceshift=trace.find(im,lags=range(-10,11))
-    imec=trace.extract(im,display=display,back=[[-15,10],[10,15]])
+    imec=trace.extract(im,display=display,back=[[-15,-10],[10,15]])
+    #imec=trace.extract(im,display=display)
     imec.header['T_SHIFT'] = traceshift[0]
 
     # Add wave and response, barycentric
@@ -369,8 +373,8 @@ def getobs(targ) :
 def process_thar(pars,outdir='rereduced',clobber=False) :
     specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,cr=False)
 
-def process(pars,outdir='rereduced',clobber=False) :
-    specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,wav=pars[2])
+def process(pars,outdir='rereduced',clobber=True) :
+    specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,wav=pars[2],cr=False)
  
 def reduce_obj(obj,ut=None,threads=24,outdir='rereduced') :
     """ Reduce all frames of specified object, optionally on a single UT. Includes ThAr frames first
@@ -381,6 +385,7 @@ def reduce_obj(obj,ut=None,threads=24,outdir='rereduced') :
     except:
         print('no configuration file found')
     dataroot = config['dataroot']
+    matplotlib.use('Agg')
 
     if ut is None :
         files = sorted(glob.glob('{:s}/*/{:s}*.fits'.format(dataroot,obj)) )

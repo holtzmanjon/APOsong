@@ -11,7 +11,7 @@ devices :
   pwi_srv : 10.75.0.220  # PWI API, set to blank if not available
       #pwi_srv : 
 
-dataroot : /data/1m
+dataroot : /home/1m
 updatecamera : True
 calstage_in_pos : 45.24
 calstage_out_pos : 150.
