@@ -647,11 +647,8 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
     foc0 = focstart
 
     # loop for objects until morning nautical twilight
-    while (Time.now()-nautical_morn).to(u.hour) < 0*u.hour and False not in ok :
+    while (Time.now()-nautical_morn).to(u.hour) < 0*u.hour :
 
-      if usesong : 
-          load_status('ready')
-          time.sleep(30)
       try :
         tnow=Time.now()
         logger.info('nautical twilight in : {:.3f}'.format((nautical_morn-tnow).to(u.hour).value))
@@ -690,6 +687,8 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
         else :
             # observe best object!
             if usesong : 
+                load_status('ready')
+                time.sleep(30)
                 best,header=getsong(dt_focus=dt_focus[nfocus])
                 if best == None :
                     nightlogger.info('No SONG target found')
@@ -753,6 +752,11 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
 
       # check if guider, dome, telescope are responding, send text if not
       ok = check_connections(*ok,reenable=True,tmax=stemp+2)
+
+      # if there is an issue, wait to see if condition clears
+      while False in ok and (Time.now()-nautical_morn).to(u.hour) < 0*u.hour and aposong.issafe():
+          time.sleep(300)
+          ok = check_connections(*ok,reenable=True,tmax=stemp+2)
 
     # close
     try: aposong.guide('stop')
@@ -1246,7 +1250,7 @@ def mklog(mjd,root='/data/1m/',pause=False,clobber=False,rmsmax=0.0045,display=N
     for f in out['file'] :
             if f.find('thar') >=0 :
                 try :
-                    imec=reduce.specreduce(root+f,red=red,clobber=clobber,write=True,wav_rmsmax=rmsmax,display=display,outdir=outdir)
+                    imec=reduce.specreduce(root+f,red=red,clobber=clobber,write=True,wav_rmsmax=rmsmax,display=display,outdir=outdir,cr=False)
                     file=imec.header['FILE'].split('.')
                     outfile='{:s}/{:s}_wav.{:s}.fits'.format(os.path.dirname(root+f).replace('1m/','1m/{:s}/'.format(outdir)),file[0],file[-2])
                     try: 
