@@ -135,7 +135,7 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, scat=F
     # Extract
     if retrace : trace.retrace(im,display=display)
     traceshift=trace.find(im,lags=range(-10,11))
-    imec=trace.extract(im,display=display,back=[[-15,10],[10,15]])
+    imec=trace.extract(im,display=display,back=[[-15,-10],[10,15]])
     imec.header['T_SHIFT'] = traceshift[0]
 
     # Add wave and response, barycentric
@@ -196,16 +196,17 @@ def throughput(spec,ax,name,mag=None,song=None,red=None,orders=[34]) :
     if targ == 'muHer' : song = 25000/120
     elif targ == 'HD185144' : song = 17500/300
     elif targ == 'gammaCep' or targ == 'gamCep' : song = 35000/120
-    for order in orders :
-        ax[0].plot(spec.wave[order],spec.data[order]*red.gain/spec.header['EXPTIME']*10**(0.4*mag),label=name)
-        ax[1].plot(spec.wave[order],spec.data[order]*red.gain,label=name)
-        ax[2].plot(spec.wave[order],spec.data[order]/spec.uncertainty.array[34],label=name)
-    if song != None : ax[0].scatter([5564],[song*10**(0.4*mag)],s=50)
-    ax[0].legend(fontsize='xx-small')
-    ax[0].set_ylabel('photons/s for m=0')
-    ax[1].set_ylabel('photons')
-    ax[2].set_ylabel('S/N')
-    ax[2].set_xlabel('wavelength')
+    if ax is not None :
+        for order in orders :
+            ax[0].plot(spec.wave[order],spec.data[order]*red.gain/spec.header['EXPTIME']*10**(0.4*mag),label=name)
+            ax[1].plot(spec.wave[order],spec.data[order]*red.gain,label=name)
+            ax[2].plot(spec.wave[order],spec.data[order]/spec.uncertainty.array[34],label=name)
+        if song != None : ax[0].scatter([5564],[song*10**(0.4*mag)],s=50)
+        ax[0].legend(fontsize='xx-small')
+        ax[0].set_ylabel('photons/s for m=0')
+        ax[1].set_ylabel('photons')
+        ax[2].set_ylabel('S/N')
+        ax[2].set_xlabel('wavelength')
     j1=np.argmin(np.abs(spec.wave-5570))
     j2=np.argmin(np.abs(spec.wave-5560))
     t=np.max(spec.data.flatten()[j1:j2])*red.gain[0]/spec.header['EXPTIME']*10**(0.4*mag)
