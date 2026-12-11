@@ -102,6 +102,11 @@ class Guider :
         # illuminate the aperture
         foc=aposong.foc()
         pos,xspot,yspot = aposong.calstage_find(display=self.disp)
+        if xspot< 0 :
+            self.x0=xspot
+            self.y0=yspot
+            return
+
         cal.lamps(mirror=True,quartz=True)
         time.sleep(3)
         # expose
@@ -178,6 +183,7 @@ class Guider :
                 mad=np.nanmedian(np.abs(hdu.data-np.nanmedian(hdu.data)))
                 objs=stars.find(hdu.data,thresh=thresh*mad,fwhm=fwhm/self.pixscale,brightest=1)
                 if objs is None : 
+                    logger.info('no objects found')
                     raise RuntimeError('no objects found')
                     return
                 peak=objs[0]['peak']
@@ -395,7 +401,7 @@ def loop() :
                 if g.findhole : g.get_hole_position()
                 if g.x0 < 0 :
                     if s is conn : conn.send(b'failed acquire from x0<0')
-                    else : logger.info('failed acquire from x0<0')
+                    logger.info('failed acquire from x0<0')
                     try : plt.close(g.disp.fig)
                     except: pass
                     del g
@@ -405,10 +411,10 @@ def loop() :
                     acquired = True
                     guiding = True
                     if s is conn : conn.send(f'acquired {cent[0]} {cent[1]}, exptime: {g.exptime}, expavg: {g.expavg}, navg: {g.navg}'.encode())
-                    else : logger.info(f'acquired {cent[0]} {cent[1]}, exptime: {g.exptime}, expavg: {g.expavg}, navg: {g.navg}')
+                    logger.info(f'acquired {cent[0]} {cent[1]}, exptime: {g.exptime}, expavg: {g.expavg}, navg: {g.navg}')
                 except :
                     if s is conn : conn.send(b'failed acquire')
-                    else : logger.info('failed acquire')
+                    logger.info('failed acquire')
                 try: g.postgres_write(guiding,acquired)
                 except: logger.info('failed postres_write')
 
