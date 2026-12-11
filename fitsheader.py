@@ -64,10 +64,12 @@ def telescope(hdu,stat,foc,domeaz) :
     hdu.header['DOMEAZ'] = (domeaz, 'Azimuth of dome')
     #hdu.header['TELESCOP'] = 'APO SONG 1m'
 
-def fpu(hdu,pos,i2pos,temp1,temp2,calpos,SW,filt) :
+def fpu(hdu,pos,i2pos,temp1,temp2,calpos,SW,filt,iodid=41) :
     hdu.header['---FPU--'] = ('---FOCALPLANE-----','-------------------------------------')
     hdu.header['I_POS'] = (float(pos), 'Iodine stage position')
     hdu.header['I2POS'] = (i2pos, 'Code for APO iodine cell')
+    hdu.header['IODID'] = (iodid,'Iodine cell ID')
+
     hdu.header['I_TEMP1'] = (float(temp1), 'First iodine temperature')
     hdu.header['I_TEMP2'] = (float(temp2), 'Second iodine temperature')
     hdu.header['CAL_POS'] = (calpos, 'Calibration stage position')
