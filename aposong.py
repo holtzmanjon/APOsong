@@ -44,6 +44,7 @@ import mail
 
 # alpaca imports, put in try/except for readthedocs
 try:
+  import functools
   from alpaca import discovery, management
   from alpaca.telescope import *
   from alpaca.covercalibrator import *
@@ -96,20 +97,25 @@ def ascom_init(svrs) :
             return target
                 
         # open Alpaca devices
+        CUSTOM_TIMEOUT = 15.
         for dev in devs:
             print(f"      {dev['DeviceType']}[{dev['DeviceNumber']}]: {dev['DeviceName']}")
             if dev['DeviceType'] == 'Telescope' :
                 T =isconnected(Telescope(svr,dev['DeviceNumber']),T)
+                #T._get = functools.partial(T._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'Dome' :
                 D = isconnected(Dome(svr,dev['DeviceNumber']),D)
+                #D._get = functools.partial(D._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'CoverCalibrator' :
                 Covers = isconnected(CoverCalibrator(svr,dev['DeviceNumber']),Covers)
             elif dev['DeviceType'] == 'Focuser' :
                 F = isconnected(Focuser(svr,dev['DeviceNumber']),F,append=True)
+                #F[-1]._get = functools.partial(F[-1]._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'FilterWheel' :
                 Filt = isconnected(FilterWheel(svr,dev['DeviceNumber']),Filt)
             elif dev['DeviceType'] == 'Camera' :
                 C = isconnected(Camera(svr,dev['DeviceNumber']),C,append=True)
+                #C[-1]._get = functools.partial(C[-1]._get, timeout=CUSTOM_TIMEOUT)
             elif dev['DeviceType'] == 'Safetymonitor' :
                 S = isconnected(SafetyMonitor(svr,dev['DeviceNumber']),S)
             elif dev['DeviceType'] == 'Switch' :
@@ -379,7 +385,7 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
 
     hdu=fits.PrimaryHDU(data)
     hdu.header['ORIGIN'] = 'SONG/APO'
-    hdu.header['DATE'] = Time.now().fits
+    hdu.header['DATE'] = (Time.now().utc.fits,'File write date: use DATE-OBS for expstart')
     hdu.header['OBSERVAT'] = 'APO'
     hdu.header['TELESCOP'] = ('Node 4', 'APO SONG 1m')
     if cam == 3 :
@@ -415,7 +421,7 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
 
     # write file to disk  if name given
     if name is not None :
-        y,m,d,hr,mi,se = t.ymdhms
+        y,m,d,hr,mi,se = t.utc.ymdhms
         try: dirname = os.path.dirname('{:s}/UT{:d}{:02d}{:02d}/{:s}'.format(dataroot,y-2000,m,d,name))
         except : pdb.set_trace()
         try: os.makedirs(dirname)
@@ -431,7 +437,9 @@ def expose(exptime=1.0,filt='current',bin=3,box=None,light=True,display=None,nam
                 y,m,d,hr,mi,int(se))
         hdu.header['APONAME'] = outname
         hdu.header['SONGNAME'] = songname
+        hdu.header['ORIGFILE'] = (songname,'For SONG pipeline usage')
         hdu.writeto(outname)
+
         # Create hard link for SONG directory and file name
         try : project = header['PROJECT']
         except : project = 'APO'
@@ -658,7 +666,7 @@ def altaz(az,alt) :
     pwi.mount_goto_alt_az(alt, az)
 
 def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True,
-         cat= 'I/252') :
+         cat= 'I/252',viz_host='vizier.cfa.harvard.edu') :
     """ Find/goto nearest USNO stars from specified position (default current telescope) and mag range
 
     Parameters
@@ -691,7 +699,7 @@ def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True
         coords=SkyCoord("{:s} {:s}".format(ra,dec),unit=(u.hourangle,u.deg))
 
     try :
-      viz=Vizier(vizier_server="vizier.cfa.harvard.edu",columns=['*','+_r'],catalog=cat)
+      viz=Vizier(vizier_server=viz_host,columns=['*','+_r'],catalog=cat)
       if mag is not None :
         result=viz.query_region(coords,radius=rad,
                 column_filters={mag:'<{:f}'.format(magmax)})[0]
@@ -723,7 +731,7 @@ def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True
         except : 
             #`slew(result['RA_ICRS'][best]/15., result['DE_ICRS'][best])
             slew(result['ra'][best]/15., result['dec'][best])
-    return 0
+    return 0 
 
 def center(display,x0=None,y0=None,exptime=5,bin=1,filt=None,settle=3,cam=0) :
     """ Center star
@@ -909,6 +917,7 @@ def specfoc(val=None) :
     """ Change spectrograph focus
     """
     index=getfocuser('PLL')
+    if index < 0 : return
     if val is not None :
         F[index].Move(val)
         wait_moving(F[index]) 
@@ -1060,19 +1069,23 @@ def calstage_find(display=None,maxoff=100) :
     r2=(xg-config['hole_pos'][1])**2+(yg-config['hole_pos'][0])**2
     bd=np.where(r2<7**2)
     mask[bd]=1
-    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask)
+    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask,maxiter=30)
     logger.info('Calibration spot center: {:.2f} {:.2f}'.format(cent.x,cent.y))
     if display is not None : 
         display.tvclear()
         display.tvcirc(cent.x,cent.y,50)
     if abs(cent.y-config['hole_pos'][0]) < maxoff :
-        config['calstage_in_pos'] -= (cent.y-config['hole_pos'][0])/10*.05
+        config['calstage_in_pos'] -= (cent.y-config['hole_pos'][0])/10*.048
     else :
         print('spot center too far off ({:f}), not modifying'.format(cent.y-config['hole_pos'][0]))
-    gexp(0.01,display=display,max=60000).hdu.data
-    cal.lamps()
+
     calstage_in()
-    return config['calstage_in_pos']
+    im=gexp(0.01,display=display,max=60000).hdu.data
+    y0,x0=np.unravel_index(np.argmax(im),im.shape)
+    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask,maxiter=30)
+    logger.info('New calibration spot center: {:.2f} {:.2f}'.format(cent.x,cent.y))
+    cal.lamps()
+    return config['calstage_in_pos'], cent.x, cent.y
 
 def fans_on(roles=None):
     """ Turn on PWI fans

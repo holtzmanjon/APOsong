@@ -38,6 +38,9 @@ import database
 
 last_thar_time = datetime.datetime.now()
 
+def sind(x) :
+    return np.sin(x*np.pi/180.)
+
 class Target() :
     """ Defines a target and how to acquire it
     """
@@ -66,8 +69,8 @@ class Target() :
         if ret : 
             time.sleep(30)
         else :
-            logger.info('guider failed in aquire')
-            nightlogger.info('guider failed in aquire')
+            logger.info('guider failed in acquire')
+            nightlogger.info('guider failed in acquire')
         return ret
 
 class Schedule() :
@@ -116,13 +119,22 @@ class Sequence() :
         no_exp = 0
         for filt,nexp,texp,cam,bin,thar_exp in zip(self.filt,self.n_exp,self.t_exp,self.camera,self.bin,self.thar_exp) :
             for iexp in range(nexp*nfact) :
+
                 # focus adjustment for altitude
-                alt = np.max([np.min([75,aposong.T.Altitude]),35])
+                alt = np.max([np.min([80,aposong.T.Altitude]),30])
+                adjustedfoc = int(foc0 + 200*(sind(70)-sind(alt))/(sind(70)-sind(40)))
+
                 # make relative focus adjustment to last position, in case we are using iodine with focus offset
-                adjustedfoc = int(foc0 + 200*(70-alt)/30)
+                #aposong.foc(adjustedfoc-foc1,relative=True)
+
+                # add in iodine offset here and do absolute focus move
+                if abs(aposong.iodine_pos()-aposong.config['iodinestage_in_pos']) < 0.2 :
+                   adjustedfoc += aposong.config['df_iodine']
+                aposong.foc(adjustedfoc)
+
                 logger.info('Focus adjustment: alt {:.0f} foc0: {:.0f} adjusted_foc: {:.0f}, foc1: {:.0f}'.format(alt,foc0,adjustedfoc,foc1))
-                aposong.foc(adjustedfoc-foc1,relative=True)
                 foc1=copy.copy(adjustedfoc)
+
                 if filt == 'thar' and ((datetime.datetime.now()-last_thar_time).total_seconds() > 300) :
                     logger.info('Expose camera: {:d} exptime: {:.2f} filt: {:s} bin: {:d}, '.format(cam,texp,filt,bin))
                     aposong.guide('pause')
@@ -190,6 +202,7 @@ def getsong(t=None,site='APO',verbose=True,max_airmass=2,dt_focus=10) :
     song_requests=d.query(sql="SELECT * FROM public.obs_request_4 as req JOIN public.obs_request_status_4 as stat ON req.req_no = stat.req_no WHERE stat.status = 'wait'" ,
                          fmt='table')
     d.close()
+    if verbose: logger.info('getsong found {:d} targets in wait state'.format(len(song_requests)))
     if len(song_requests) == 0 : return None, None
 
     song_requests.rename_column('req_prio','priority')
@@ -200,6 +213,7 @@ def getsong(t=None,site='APO',verbose=True,max_airmass=2,dt_focus=10) :
     for priority in priorities :
       gd=np.where(song_requests['priority'] == priority) 
       for request in song_requests[gd] :
+          if verbose: logger.info('Assessing {:s} at priority {:d}'.format(request['targname'],request['priority']))
           ra=Angle(request['ra'], unit=u.hour).to_string(sep=':')
           dec=Angle(request['dec'], unit=u.degree).to_string(sep=':')
           c=SkyCoord("{:s} {:s}".format(ra,dec),unit=(u.hourangle,u.deg))
@@ -619,6 +633,7 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
             elif aposong.D.ShutterStatus != 0 :
                 load_status('closed')
                 logger.info('closing with domeclose')
+                # call domeclose even if shutter is closed for mirror covers, park, etc.
                 aposong.domeclose()
             logger.info('waiting for nautical twilight+dt_nautical: {:.3f}'.format(
                         (nautical+dt_nautical*u.hour-Time.now()).to(u.hour).value,' hours'))
@@ -644,11 +659,8 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
     foc0 = focstart
 
     # loop for objects until morning nautical twilight
-    while (Time.now()-nautical_morn).to(u.hour) < 0*u.hour and False not in ok :
+    while (Time.now()-nautical_morn).to(u.hour) < 0*u.hour :
 
-      if usesong : 
-          load_status('ready')
-          time.sleep(30)
       try :
         tnow=Time.now()
         logger.info('nautical twilight in : {:.3f}'.format((nautical_morn-tnow).to(u.hour).value))
@@ -686,8 +698,16 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
             oldtarg=''
         else :
             # observe best object!
-            if usesong : best,header=getsong(dt_focus=dt_focus[nfocus])
-            else : best=None
+            if usesong : 
+                load_status('ready')
+                time.sleep(30)
+                best,header=getsong(dt_focus=dt_focus[nfocus])
+                if best == None :
+                    nightlogger.info('No SONG target found')
+                else :
+                    nightlogger.info('Found SONG target: {:s}, {:d} '.format(best['targname'],best['priority']))
+            else : 
+                best=None
             best_local,header_local=getlocal(criterion=criterion,maxdec=maxdec,skip=skiptarg)
             if best_local is not None and (best is None or (best_local['priority'] > best['priority'])) :
                 best=copy.copy(best_local)
@@ -745,6 +765,11 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
       # check if guider, dome, telescope are responding, send text if not
       ok = check_connections(*ok,reenable=True,tmax=stemp+2)
 
+      # if there is an issue, wait to see if condition clears
+      while False in ok and (Time.now()-nautical_morn).to(u.hour) < 0*u.hour and aposong.issafe():
+          time.sleep(300)
+          ok = check_connections(*ok,reenable=True,tmax=stemp+2)
+
     # close
     try: aposong.guide('stop')
     except: pass
@@ -760,6 +785,8 @@ def observe(focstart=32400,dt_focus=[0.5,1.0,1.0,2.0],display=None,dt_sunset=-2,
         header['PROJECT'] = 'No-Proj'
         header['PROJ-ID'] = 'No-Proj'
         cal.cals(header=header,flats=1,iodineflats=1,display=display,thar2=90)
+        cal.dark(0.,cam=3,n=11,bin=2,name='bias',display=display) 
+        cal.dark(300.,cam=3,n=5,bin=2,name='dark_300',display=display) 
 
     logger.info('completed observing loop!')
     nightlogger.info('completed observing loop!')
@@ -812,7 +839,12 @@ def focus(foc0=28800,delta=75,n=9,decs=[52],iodine=True,display=None) :
     for dec in decs :
         t=Time(Time.now(), location=EarthLocation.of_site('APO'))
         lst=t.sidereal_time('mean').value
+        niter=0
         ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10,rad=5*u.degree)
+        while ret< 0 and niter<10 :
+            ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10) # try with smaller radius, more frequently
+            niter+=1
+            time.sleep(10)
         if ret < 0 : return foc0,-1
 
         # focus run with iodine cell (if desired)
@@ -1126,7 +1158,8 @@ def mkmovie(mjd,root='/data/1m/',clobber=False) :
             except: 
                 logger.error('Failure in mkmovie {:d} {:d}'.format(seq[0],seq[1]))
                 nightlogger.error('Failure in mkmovie {:d} {:d}'.format(seq[0],seq[1]))
-                nighterror += ' mkmovie error, '
+                try: nighterror += ' mkmovie error, '
+                except: pass
 
         if i>0 and i%5 == 0 :
             grid.append(row)
@@ -1178,7 +1211,7 @@ def mkfocusplots(mjd,display=None,root='/data/1m/',clobber=False,hard=True) :
     dir=files[seq][0].split('/')[0]
     html.htmltab(grid,file=root+dir+'/focus.html',size=250)
 
-def mklog(mjd,root='/data/1m/',pause=False,clobber=False,rmsmax=0.0045,display=None) :
+def mklog(mjd,root='/data/1m/',pause=False,clobber=False,rmsmax=0.0045,display=None,outdir='reduced') :
     """ Makes master log page for specified MJD with observed table, exposure table, and links
     """
     try : print(nighterror)
@@ -1229,14 +1262,14 @@ def mklog(mjd,root='/data/1m/',pause=False,clobber=False,rmsmax=0.0045,display=N
     for f in out['file'] :
             if f.find('thar') >=0 :
                 try :
-                    imec=reduce.specreduce(root+f,red=red,clobber=clobber,write=True,wav_rmsmax=rmsmax,display=display)
+                    imec=reduce.specreduce(root+f,red=red,clobber=clobber,write=True,wav_rmsmax=rmsmax,display=display,outdir=outdir,cr=False)
                     file=imec.header['FILE'].split('.')
-                    outfile='{:s}/{:s}_wav.{:s}.fits'.format(os.path.dirname(root+f).replace('1m/','1m/reduced/'),file[0],file[-2])
+                    outfile='{:s}/{:s}_wav.{:s}.fits'.format(os.path.dirname(root+f).replace('1m/','1m/{:s}/'.format(outdir)),file[0],file[-2])
                     try: 
                         if i>0 and i%5 == 0 :
                             grid.append(row)
                             row=[]
-                        row.append('{:s}/{:s}_wav.{:s}.png'.format(os.path.dirname(root+f).replace('1m/','1m/reduced/'),file[0],file[-2]))
+                        row.append('../reduced/{:s}/{:s}_wav.{:s}.png'.format(ut,file[0],file[-2]))
                         i+=1
                         wavs.append(spectra.WaveCal(outfile))
                     except: pass
@@ -1265,7 +1298,7 @@ def mklog(mjd,root='/data/1m/',pause=False,clobber=False,rmsmax=0.0045,display=N
           if f != b'' and f.find( b'thar') <0 :
             try :
                 im=red.rd(f.decode())
-                imec=reduce.specreduce(f.decode(),red=red,clobber=clobber,write=True,wav=wavs)
+                imec=reduce.specreduce(f.decode(),red=red,clobber=clobber,write=True,wav=wavs,outdir=outdir)
                 if f.find(b'thar')  >= 0 : continue
                 t,sn,t_orders,sn_orders=reduce.throughput(imec,ax,os.path.basename(f.decode()),red=red,orders=[34])
                 ind=np.where(np.char.find(out['file'],os.path.basename(f.decode()))>=0)[0]

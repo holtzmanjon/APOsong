@@ -9,6 +9,7 @@ import numpy as np
 import yaml
 from numpy.random import randint
 import psycopg2
+import time
 
 from astropy.time import Time
 from astropy.coordinates import EarthLocation, SkyCoord
@@ -574,6 +575,8 @@ if __name__ == '__main__' :
             telframe.rot.set('ERROR')
             telframe.port.set('ERROR')
             telframe.focus.set('ERROR')
+            telframe.az_rms.set('ERROR')
+            telframe.alt_rms.set('ERROR')
             stat = False
 
         try :
@@ -602,6 +605,20 @@ if __name__ == '__main__' :
             except :
                 domeframe.coverstate.set('ERROR')
                 domeframe.coverstate_label.config(foreground='red')
+
+            def state(input) :
+                if input == 'open' : return 0
+                elif input == 'closed' : return 1
+                else: return 4
+
+            if niter%10 == 1 :
+                # dome shutter status to influxdb
+                dome_dict={}
+                dome_dict['shutter'] = domestat.shutterstate
+                dome_dict['az'] = domestat.az
+                dome_dict['stat35m'] = state(stat35m)
+                dome_dict['stat25m'] = state(stat25m)
+                influx.write(dome_dict,bucket='dome',measurement='status')
 
         except : print('error with dome')
 
