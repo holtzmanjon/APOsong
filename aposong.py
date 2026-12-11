@@ -666,7 +666,7 @@ def altaz(az,alt) :
     pwi.mount_goto_alt_az(alt, az)
 
 def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True,
-         cat= 'I/252') :
+         cat= 'I/252',viz_host='vizier.cfa.harvard.edu') :
     """ Find/goto nearest USNO stars from specified position (default current telescope) and mag range
 
     Parameters
@@ -699,7 +699,7 @@ def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True
         coords=SkyCoord("{:s} {:s}".format(ra,dec),unit=(u.hourangle,u.deg))
 
     try :
-      viz=Vizier(vizier_server="vizier.cfa.harvard.edu",columns=['*','+_r'],catalog=cat)
+      viz=Vizier(vizier_server=viz_host,columns=['*','+_r'],catalog=cat)
       if mag is not None :
         result=viz.query_region(coords,radius=rad,
                 column_filters={mag:'<{:f}'.format(magmax)})[0]
@@ -731,7 +731,7 @@ def usno(ra=None,dec=None,rad=1*u.degree,mag='Rmag',magmin=0,magmax=20,goto=True
         except : 
             #`slew(result['RA_ICRS'][best]/15., result['DE_ICRS'][best])
             slew(result['ra'][best]/15., result['dec'][best])
-    return 0
+    return 0 
 
 def center(display,x0=None,y0=None,exptime=5,bin=1,filt=None,settle=3,cam=0) :
     """ Center star
@@ -1069,7 +1069,7 @@ def calstage_find(display=None,maxoff=100) :
     r2=(xg-config['hole_pos'][1])**2+(yg-config['hole_pos'][0])**2
     bd=np.where(r2<7**2)
     mask[bd]=1
-    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask)
+    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask,maxiter=30)
     logger.info('Calibration spot center: {:.2f} {:.2f}'.format(cent.x,cent.y))
     if display is not None : 
         display.tvclear()
@@ -1082,7 +1082,7 @@ def calstage_find(display=None,maxoff=100) :
     calstage_in()
     im=gexp(0.01,display=display,max=60000).hdu.data
     y0,x0=np.unravel_index(np.argmax(im),im.shape)
-    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask)
+    cent=centroid.rasym_centroid(im,x0,y0,rad=35,mask=mask,maxiter=30)
     logger.info('New calibration spot center: {:.2f} {:.2f}'.format(cent.x,cent.y))
     cal.lamps()
     return config['calstage_in_pos'], cent.x, cent.y
