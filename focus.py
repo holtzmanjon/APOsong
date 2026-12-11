@@ -4,6 +4,9 @@ import copy
 import numpy as np
 from astropy.io import fits
 from astropy.time import Time
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+from astropy.table import Table
 from pyvista import centroid, stars, tv, imred, image
 import matplotlib
 import matplotlib.pyplot as plt
@@ -25,6 +28,9 @@ except :
     print("can't open logging.yml")
 logger=logging.getLogger(__name__)
 
+# focus star catalog
+pos = Table.read('focstars.csv')
+catalog = SkyCoord(ra=pos['ra']*u.deg , dec=pos['dec']*u.deg, frame='icrs')
 
 def focus(files, apers=np.arange(0.3,6,0.2), thresh=100, fwhm=2, skyrad=[8,12], 
           pixscale=0.5, display=None, plot=False,max=None,red=None, root='',hard=False) :
@@ -374,3 +380,44 @@ def allfoc() :
     plots.plotc(ax[1],out['mjd'],out['besthf'],out['bestfoc'],size=20,xt='mjd',yt='besthf')
 
     return out
+
+
+def getstar(ra=None,dec=None,goto=True) :
+    """ Find/goto nearest focus stars from specified position (default current telescope) and mag range
+
+    Parameters
+    ----------
+    ra : str or float, default=None
+         RA to search around, default current telescope position
+    dec : str or float, default=None
+         DEC to search around, default current telescope position
+    goto : bool, default=True
+         If True, slew to closest returned object
+    """
+
+    if ra is None :
+        stat = aposong.pwi.status()
+        ra = stat.mount.ra_j2000_hours
+        dec = stat.mount.dec_j2000_degs
+        coords=SkyCoord("{:f} {:f}".format(ra,dec),unit=(u.hourangle,u.deg))
+    elif (isinstance(ra,float) or isinstance(ra,int) ) and  \
+         (isinstance(dec,float) or isinstance(dec,int) ) :
+        coords=SkyCoord("{:f} {:f}".format(ra,dec),unit=(u.hourangle,u.deg))
+    else :
+        coords=SkyCoord("{:s} {:s}".format(ra,dec),unit=(u.hourangle,u.deg))
+
+    # . Find the closest match to catalog stars (read in as global)
+    # Note: coords must be a 1D array/list or scalar; if scalar, idx is an integer
+    idx, sep2d, dist3d = coords.match_to_catalog_sky(catalog)
+
+    # Access the matched catalog entry and separation
+    closest_match = catalog[idx]
+    print(f'Closest match index: {idx}')
+    print(f'Coordinates: {closest_match.to_string("hmsdms")}')
+    print(f'Separation: {sep2d.arcsec} arcsec')
+    
+    if goto :
+       aposong.slew(catalog[idx].ra.value/15., catalog[idx].dec.value)
+ 
+    return 0
+
