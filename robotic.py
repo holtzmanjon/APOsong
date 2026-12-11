@@ -38,6 +38,9 @@ import database
 
 last_thar_time = datetime.datetime.now()
 
+def sind(x) :
+    return np.sin(x*np.pi/180.)
+
 class Target() :
     """ Defines a target and how to acquire it
     """
@@ -66,8 +69,8 @@ class Target() :
         if ret : 
             time.sleep(30)
         else :
-            logger.info('guider failed in aquire')
-            nightlogger.info('guider failed in aquire')
+            logger.info('guider failed in acquire')
+            nightlogger.info('guider failed in acquire')
         return ret
 
 class Schedule() :
@@ -116,13 +119,22 @@ class Sequence() :
         no_exp = 0
         for filt,nexp,texp,cam,bin,thar_exp in zip(self.filt,self.n_exp,self.t_exp,self.camera,self.bin,self.thar_exp) :
             for iexp in range(nexp*nfact) :
+
                 # focus adjustment for altitude
-                alt = np.max([np.min([75,aposong.T.Altitude]),35])
+                alt = np.max([np.min([80,aposong.T.Altitude]),30])
+                adjustedfoc = int(foc0 + 200*(sind(70)-sind(alt))/(sind(70)-sind(40)))
+
                 # make relative focus adjustment to last position, in case we are using iodine with focus offset
-                adjustedfoc = int(foc0 + 200*(70-alt)/30)
+                #aposong.foc(adjustedfoc-foc1,relative=True)
+
+                # add in iodine offset here and do absolute focus move
+                if abs(aposong.iodine_pos()-aposong.config['iodinestage_in_pos']) < 0.2 :
+                   adjustedfoc += aposong.config['df_iodine']
+                aposong.foc(adjustedfoc)
+
                 logger.info('Focus adjustment: alt {:.0f} foc0: {:.0f} adjusted_foc: {:.0f}, foc1: {:.0f}'.format(alt,foc0,adjustedfoc,foc1))
-                aposong.foc(adjustedfoc-foc1,relative=True)
                 foc1=copy.copy(adjustedfoc)
+
                 if filt == 'thar' and ((datetime.datetime.now()-last_thar_time).total_seconds() > 300) :
                     logger.info('Expose camera: {:d} exptime: {:.2f} filt: {:s} bin: {:d}, '.format(cam,texp,filt,bin))
                     aposong.guide('pause')
