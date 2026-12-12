@@ -472,4 +472,35 @@ def sn(a,ax=None,smooth=11) :
             print(spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean())
             return spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean()
          
+def getred(mjd) :
+    fp=open('red.txt','a')
+    d=database.DBSession()
+    out=d.query(sql='select * from obs.exposure where mjd>{:d} and mjd<{:d} and camera=3'.format(mjd,mjd+1),fmt='table')
+    if len(out) == 0 : return
 
+    obslist=d.query(sql='''
+          select * from robotic.observed as obs 
+          join robotic.request as req on obs.request_pk = req.request_pk 
+          where mjd>{:d} and mjd<{:d}'''.format(mjd,mjd+1),fmt='list')
+    d.close()
+
+    maxfiles=50
+    obs=Table()
+    obs=Table(names=('request_pk', 'mjd', 'targname', 'schedulename','sequencename','priority','files'), dtype=('i4','f4', 'S', 'S','S','i4','{:d}S24'.format(maxfiles)))
+    for o in obslist[1:] :
+        while len(o[3]) < maxfiles : o[3].append('')
+        try: obs.add_row([o[1],o[2],o[5],o[6],o[7],o[8],o[3]])
+        except: pass
+
+    for req,o in enumerate(obs) :
+        for i,f in enumerate(o['files']) :
+            if f == b'' : continue
+            if 'thar' in f.decode() : continue
+            request_pk = o['request_pk']
+            ind=np.where(np.char.find(out['file'],os.path.basename(f.decode()))>=0)[0]
+            if len(ind) == 0 : return
+            exp_pk = out[ind]['exp_pk'][0]
+            print(f.decode(),request_pk,exp_pk)
+            fp.write('{:s} {:d} {:d}\n'.format(f.decode().replace('/data/1m/',''),request_pk,exp_pk))
+
+    fp.close()

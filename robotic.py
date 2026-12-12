@@ -840,12 +840,13 @@ def focus(foc0=28800,delta=75,n=9,decs=[52],iodine=True,display=None) :
         t=Time(Time.now(), location=EarthLocation.of_site('APO'))
         lst=t.sidereal_time('mean').value
         niter=0
-        ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10,rad=5*u.degree)
-        while ret< 0 and niter<10 :
-            ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10) # try with smaller radius, more frequently
-            niter+=1
-            time.sleep(10)
-        if ret < 0 : return foc0,-1
+        ret=focus.getstar(ra=lst,dec=dec)
+        #ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10,rad=5*u.degree)
+        #while ret< 0 and niter<10 :
+        #    ret=aposong.usno(ra=lst,dec=dec,magmin=8,magmax=10) # try with smaller radius, more frequently
+        #    niter+=1
+        #    time.sleep(10)
+        #if ret < 0 : return foc0,-1
 
         # focus run with iodine cell (if desired)
         if iodine :
