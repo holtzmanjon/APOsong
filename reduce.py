@@ -18,7 +18,7 @@ import robotic
 import aposong
 
 def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=10, scat=False, response=None, 
-               write=False, outdir='reduced', display=None, clobber=False, twod=False, wav_rmsmax=0.003) :
+               write=False, outdir='reduced', display=None, clobber=False, twod=False, wav_rmsmax=0.003, wav_plot=True) :
     """ Quick reduction
 
     Parameters
@@ -118,7 +118,11 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=
     if isinstance(wav,list) :
         mjd=[]
         for w in wav :
-          mjd.append(Time(w.dateobs).mjd)
+          try : mjd.append(Time(w.dateobs).mjd)
+          except : pass
+        if len(mjd) < 1 : 
+          print('no good wavs?')
+          return
         mjd=np.array(mjd)
         imjd=np.argmin(np.abs(mjd-Time(im.header['DATE-OBS']).mjd))
         wav=wav[imjd]
@@ -161,9 +165,10 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=
         except : imagetyp = 'UNKNOWN'
         if outfile.find('thar') >= 0 or imagetyp == 'THAR' :
             try: 
-                wav.identify(imec,thresh=20,plot=True,plotinter=False)
-                plt.savefig(outfile.replace('_ec','_wav').replace('.fits','.png'))
-                plt.close()
+                wav.identify(imec,thresh=20,wav_plot=True,plotinter=False)
+                if wav_plot :
+                    plt.savefig(outfile.replace('_ec','_wav').replace('.fits','.png'))
+                    plt.close()
             except : 
                 pass
                 #raise Exception('Error in wav.identify')
@@ -374,9 +379,9 @@ def getobs(targ) :
     return tab
 
 def process_thar(pars,outdir='rereduced',clobber=False) :
-    specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,cr=False)
+    specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,cr=False,wav_plot=False)
 
-def process(pars,outdir='rereduced',clobber=True) :
+def process(pars,outdir='rereduced',clobber=False) :
     specreduce(pars[0],red=pars[1],outdir=outdir,write=True,clobber=clobber,wav=pars[2],cr=False)
  
 def reduce_obj(obj,ut=None,threads=24,outdir='rereduced') :
@@ -388,7 +393,6 @@ def reduce_obj(obj,ut=None,threads=24,outdir='rereduced') :
     except:
         print('no configuration file found')
     dataroot = config['dataroot']
-    matplotlib.use('Agg')
 
     if ut is None :
         files = sorted(glob.glob('{:s}/*/{:s}*.fits'.format(dataroot,obj)) )
@@ -398,6 +402,9 @@ def reduce_obj(obj,ut=None,threads=24,outdir='rereduced') :
     for file in files :
         dates.append(file.split('/')[3])
     dates = set(dates)
+
+    print(files)
+    print(dates)
 
     pars = []
     for date in dates :
