@@ -164,17 +164,15 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=
         try : imagetyp = imec.header['IMAGETYP']
         except : imagetyp = 'UNKNOWN'
         if outfile.find('thar') >= 0 or imagetyp == 'THAR' :
-            try: 
-                wav.identify(imec,thresh=20,wav_plot=True,plotinter=False)
-                if wav_plot :
-                    plt.savefig(outfile.replace('_ec','_wav').replace('.fits','.png'))
-                    plt.close()
-            except : 
-                pass
-                #raise Exception('Error in wav.identify')
+            wav.identify(imec,thresh=20,plot=wav_plot,plotinter=False)
+            if wav_plot :
+                plt.savefig(outfile.replace('_ec','_wav').replace('.fits','.png'))
+                plt.close()
             ngd=len(np.where(wav.weights>0)[0])
             if ngd>100 and wav.rms < wav_rmsmax :
                 wav.write(outfile.replace('_ec','_wav'))
+            else :
+                print('not a good wavecal, ngd: {:d}, rms: {:f}'.format(ngd,wav.rms))
     return imec
 
 def throughput(spec,ax,name,mag=None,song=None,red=None,orders=[34]) :
@@ -480,34 +478,81 @@ def sn(a,ax=None,smooth=11) :
             return spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean()
          
 def getred(mjd) :
-    fp=open('red.txt','a')
-    d=database.DBSession()
-    out=d.query(sql='select * from obs.exposure where mjd>{:d} and mjd<{:d} and camera=3'.format(mjd,mjd+1),fmt='table')
-    if len(out) == 0 : return
+    """ Write out list of reduced objects from database
+    """
+    fp=open('red.txt','w')
+    dates=sorted(glob.glob('/data/1m/UT26*'))
+    for d in dates :
+        s=d.split('/')[3].replace('UT','')
+        from datetime import datetime
+        from astropy.time import Time
 
-    obslist=d.query(sql='''
-          select * from robotic.observed as obs 
-          join robotic.request as req on obs.request_pk = req.request_pk 
-          where mjd>{:d} and mjd<{:d}'''.format(mjd,mjd+1),fmt='list')
-    d.close()
+        iso_date = datetime.strptime(s, "%y%m%d").strftime("%Y-%m-%d")
+        mjd = int(Time(iso_date, format="iso", scale="utc").mjd)
 
-    maxfiles=50
-    obs=Table()
-    obs=Table(names=('request_pk', 'mjd', 'targname', 'schedulename','sequencename','priority','files'), dtype=('i4','f4', 'S', 'S','S','i4','{:d}S24'.format(maxfiles)))
-    for o in obslist[1:] :
-        while len(o[3]) < maxfiles : o[3].append('')
-        try: obs.add_row([o[1],o[2],o[5],o[6],o[7],o[8],o[3]])
-        except: pass
+        d=database.DBSession()
+        out=d.query(sql='select * from obs.exposure where mjd>{:d} and mjd<{:d} and camera=3'.format(mjd,mjd+1),fmt='table')
+        if len(out) == 0 : return
 
-    for req,o in enumerate(obs) :
-        for i,f in enumerate(o['files']) :
-            if f == b'' : continue
-            if 'thar' in f.decode() : continue
-            request_pk = o['request_pk']
-            ind=np.where(np.char.find(out['file'],os.path.basename(f.decode()))>=0)[0]
-            if len(ind) == 0 : return
-            exp_pk = out[ind]['exp_pk'][0]
-            print(f.decode(),request_pk,exp_pk)
-            fp.write('{:s} {:d} {:d}\n'.format(f.decode().replace('/data/1m/',''),request_pk,exp_pk))
+        obslist=d.query(sql='''
+              select * from robotic.observed as obs 
+              join robotic.request as req on obs.request_pk = req.request_pk 
+              where mjd>{:d} and mjd<{:d}'''.format(mjd,mjd+1),fmt='list')
+        d.close()
+
+        maxfiles=50
+        obs=Table()
+        obs=Table(names=('request_pk', 'mjd', 'targname', 'schedulename','sequencename','priority','files'), dtype=('i4','f4', 'S', 'S','S','i4','{:d}S24'.format(maxfiles)))
+        for o in obslist[1:] :
+            while len(o[3]) < maxfiles : o[3].append('')
+            try: obs.add_row([o[1],o[2],o[5],o[6],o[7],o[8],o[3]])
+            except: pass
+
+        for req,o in enumerate(obs) :
+            for i,f in enumerate(o['files']) :
+                if f == b'' : continue
+                if 'thar' in f.decode() : continue
+                request_pk = o['request_pk']
+                ind=np.where(np.char.find(out['file'],os.path.basename(f.decode()))>=0)[0]
+                if len(ind) == 0 : return
+                exp_pk = out[ind]['exp_pk'][0]
+                reduced_pk = out[ind]['reduced_pk'][0]
+                print(f.decode(),request_pk,exp_pk)
+                fp.write('{:s} {:d} {:d}\n'.format(f.decode().replace('/data/1m/',''),reduced_pk,exp_pk,request_pk))
+
+    fp.close()
+
+def mkcsv() :
+    """ Create CSV for database load of rereduced data
+        reduced_pk exp_pk throughput sn throughput_orders sn_orders request_pk traceshift
+    """
+    redfiles=Table.read('red.txt',format='ascii')
+    targs=Table.read('targs.txt',format='ascii')
+    red=imred.Reducer('SONG')
+    fp=open('red.csv','w')
+    for i,f in enumerate(redfiles['col1'][0:10]) :
+        s=f.split('.')
+        out='/home/1m/rereduced/{:s}_ec.{:s}.{:s}'.format(s[0],s[1],s[2])
+        if not os.path.exists(out) :
+            print('no',out)
+        else :
+            targ=s[0].split('/')[1]
+            j=np.where(targs['targname'] == targ)[0]
+            mag=targs[j]['mag'][0]
+            imec=Data.read(out)
+            t,sn,t_orders,sn_orders=throughput(imec,None,os.path.basename(f),red=red,orders=[34],mag=mag)
+            fp.write("{:d},{:d},{:.2f},{:.2f}".format(redfiles[i]['col2'],redfiles[i]['col3'],t,sn))
+            fp.write(',"{')
+            for j,t in enumerate(t_orders) : 
+                fp.write('{:.2f}'.format(t))
+                if j < len(t_orders)-1 : fp.write(',')
+            fp.write('}"')
+            fp.write(',"{')
+            for j,t in enumerate(sn_orders) : 
+                fp.write('{:.2f}'.format(t))
+                if j < len(sn_orders)-1 : fp.write(',')
+            fp.write('}"')
+            fp.write(",{:.2f}\n".format(imec.header['T_SHIFT']))
+
 
     fp.close()
