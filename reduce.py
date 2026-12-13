@@ -477,49 +477,27 @@ def sn(a,ax=None,smooth=11) :
             print(spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean())
             return spec[gd].std(),1/spec[gd].std(),(spec[gd]/sig[gd]).mean()
          
-def getred(mjd) :
+def getred() :
     """ Write out list of reduced objects from database
     """
+    # write out targs
+    targs=robotic.query('target')
+    targs.write('targs.txt',format='ascii',overwrite=True)
+
+    # write out rows of reduced table with relevant pks
+    d=database.DBSession()
+    out=d.query(sql='SELECT * from obs.reduced as red JOIN obs.exposure as exp ON red.exp_pk = exp.exp_pk',
+                skip=['throughput_orders','sn_orders'])
+    d.close()
+
     fp=open('red.txt','w')
-    dates=sorted(glob.glob('/data/1m/UT26*'))
-    for d in dates :
-        s=d.split('/')[3].replace('UT','')
-        from datetime import datetime
-        from astropy.time import Time
-
-        iso_date = datetime.strptime(s, "%y%m%d").strftime("%Y-%m-%d")
-        mjd = int(Time(iso_date, format="iso", scale="utc").mjd)
-
-        d=database.DBSession()
-        out=d.query(sql='select * from obs.exposure where mjd>{:d} and mjd<{:d} and camera=3'.format(mjd,mjd+1),fmt='table')
-        if len(out) == 0 : return
-
-        obslist=d.query(sql='''
-              select * from robotic.observed as obs 
-              join robotic.request as req on obs.request_pk = req.request_pk 
-              where mjd>{:d} and mjd<{:d}'''.format(mjd,mjd+1),fmt='list')
-        d.close()
-
-        maxfiles=50
-        obs=Table()
-        obs=Table(names=('request_pk', 'mjd', 'targname', 'schedulename','sequencename','priority','files'), dtype=('i4','f4', 'S', 'S','S','i4','{:d}S24'.format(maxfiles)))
-        for o in obslist[1:] :
-            while len(o[3]) < maxfiles : o[3].append('')
-            try: obs.add_row([o[1],o[2],o[5],o[6],o[7],o[8],o[3]])
-            except: pass
-
-        for req,o in enumerate(obs) :
-            for i,f in enumerate(o['files']) :
-                if f == b'' : continue
-                if 'thar' in f.decode() : continue
-                request_pk = o['request_pk']
-                ind=np.where(np.char.find(out['file'],os.path.basename(f.decode()))>=0)[0]
-                if len(ind) == 0 : return
-                exp_pk = out[ind]['exp_pk'][0]
-                reduced_pk = out[ind]['reduced_pk'][0]
-                print(f.decode(),request_pk,exp_pk)
-                fp.write('{:s} {:d} {:d}\n'.format(f.decode().replace('/data/1m/',''),reduced_pk,exp_pk,request_pk))
-
+    fp.write('file reduced_pk exp_pk request_pk\n')
+    for o in out :
+        file = o['file'].replace('/data/1m/','')
+        print('{:s} {:d} {:d} {:d}'.format(file,
+              o['reduced_pk'],o['exp_pk'],o['request_pk']))
+        fp.write('{:s} {:d} {:d} {:d}\n'.format(file,
+              o['reduced_pk'],o['exp_pk'],o['request_pk']))
     fp.close()
 
 def mkcsv() :
