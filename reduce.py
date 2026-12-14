@@ -222,24 +222,19 @@ def throughput(spec,ax,name,mag=None,song=None,red=None,orders=[34]) :
 
     return t,sn,t_orders,sn_orders
 
-def throughput_all(mjd=None,hard=None,iodine=True,open=True) :
+def throughput_all(mjd=None,hard=None,iodine=True,open=True,obj=None) :
     """ Make plot of throughput from database query
     """
 
     d=database.DBSession()
-    # initial query to get dtypes
-    #outlist=d.query(sql="select * from obs.reduced as red join obs.exposure as exp on red.exp_pk = exp.exp_pk",verbose=False)
-    #out=Table(dtype=outlist.dtype)
-    #outlist=d.query(sql="select * from obs.reduced as red join obs.exposure as exp on red.exp_pk = exp.exp_pk",fmt="list",verbose=False)
-    #print(outlist[0])
-    #for o in outlist[1:] :
-    #    if len(o[4]) == 56 : o[4].append(0.)
-    #    if len(o[5]) == 56 : o[5].append(0.)
-    #    out.add_row(o)
-    out=d.query(sql="select * from obs.reduced as red join obs.exposure as exp on red.exp_pk = exp.exp_pk where mjd>60900",verbose=True,
+    out=d.query(sql="select * from obs.rereduced as red join obs.exposure as exp on red.exp_pk = exp.exp_pk join robotic.request as req on red.request_pk = req.request_pk where mjd>60900",verbose=True,
                     skip=['throughput_orders','sn_orders'])
     if mjd is not None :
         gd = np.where(out['mjd'].astype(int) == mjd)[0]
+        out=out[gd]
+
+    if obj is not None :
+        gd = np.where(out['targname'] == obj)[0]
         out=out[gd]
 
     targs=d.query('robotic.target',verbose=False)
