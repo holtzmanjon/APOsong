@@ -17,7 +17,8 @@ from astropy.time import Time
 import robotic
 import aposong
 
-def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=10, scat=False, response=None, 
+def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crbox=[1,11], crsig=10, 
+               scat=False, response=None, back=[[-15,-10],[10,15]],
                write=False, outdir='reduced', display=None, clobber=False, twod=False, wav_rmsmax=0.003, wav_plot=True) :
     """ Quick reduction
 
@@ -59,7 +60,7 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=
     if response == None :
         response=Data.read(dataroot+'cal/response.fits')
     if cr : 
-        crbox=[1,11]
+        crbox=crbox
         crsig=crsig
     else : 
         crbox=None
@@ -142,7 +143,7 @@ def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crsig=
     # Extract
     if retrace : trace.retrace(im,display=display)
     traceshift=trace.find(im,lags=range(-10,11))
-    imec=trace.extract(im,display=display,back=[[-15,-10],[10,15]])
+    imec=trace.extract(im,display=display,back=back)
     imec.header['T_SHIFT'] = traceshift[0]
 
     # Add wave and response, barycentric
@@ -215,6 +216,7 @@ def throughput(spec,ax,name,mag=None,song=None,red=None,orders=[34]) :
         ax[2].set_xlabel('wavelength')
     j1=np.argmin(np.abs(spec.wave-5570))
     j2=np.argmin(np.abs(spec.wave-5560))
+    print(j1,j2,np.max(spec.data.flatten()[j1:j2]),red.gain[0],spec.header['EXPTIME'],mag)
     t=np.max(spec.data.flatten()[j1:j2])*red.gain[0]/spec.header['EXPTIME']*10**(0.4*mag)
     sn=np.max(spec.data.flatten()[j1:j2]/spec.uncertainty.array.flatten()[j1:j2])
     t_orders=np.nanmedian(spec.data[:,1400:3400],axis=1)*red.gain[0]/spec.header['EXPTIME']*10**(0.4*mag)
@@ -530,7 +532,7 @@ def mkcsv() :
     targs=Table.read('targs.txt',format='ascii')
     red=imred.Reducer('SONG')
     fp=open('red.csv','w')
-    for i,f in enumerate(redfiles['col1'][0:10]) :
+    for i,f in enumerate(redfiles['file']) :
         s=f.split('.')
         out='/home/1m/rereduced/{:s}_ec.{:s}.{:s}'.format(s[0],s[1],s[2])
         if not os.path.exists(out) :
@@ -541,7 +543,7 @@ def mkcsv() :
             mag=targs[j]['mag'][0]
             imec=Data.read(out)
             t,sn,t_orders,sn_orders=throughput(imec,None,os.path.basename(f),red=red,orders=[34],mag=mag)
-            fp.write("{:d},{:d},{:.2f},{:.2f}".format(redfiles[i]['col2'],redfiles[i]['col3'],t,sn))
+            fp.write("{:d},{:d},{:.2f},{:.2f}".format(redfiles[i]['reduced_pk'],redfiles[i]['exp_pk'],t,sn))
             fp.write(',"{')
             for j,t in enumerate(t_orders) : 
                 fp.write('{:.2f}'.format(t))
@@ -552,6 +554,7 @@ def mkcsv() :
                 fp.write('{:.2f}'.format(t))
                 if j < len(sn_orders)-1 : fp.write(',')
             fp.write('}"')
+            fp.write(",{:d}".format(redfiles[i]['request_pk']))
             fp.write(",{:.2f}\n".format(imec.header['T_SHIFT']))
 
 
