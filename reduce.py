@@ -17,8 +17,8 @@ from astropy.time import Time
 import robotic
 import aposong
 
-def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crbox=[1,11], crsig=10, 
-               scat=False, response=None, back=[[-15,-10],[10,15]],
+def specreduce(n, red=None, trace=None, wav=None, retrace=False, cr=True, crbox='lacosmic', crsig=10, 
+               scat=False, response=None, back=[[-25,-10],[10,25]],
                write=False, outdir='reduced', display=None, clobber=False, twod=False, wav_rmsmax=0.003, wav_plot=True) :
     """ Quick reduction
 
